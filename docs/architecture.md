@@ -211,7 +211,12 @@ Worker は JavaScript 側の buffer をその領域へコピーし、フレー�
 | Use case | `server/src/usecases` | create / get / delete / cleanup の処理列と transaction 境界 |
 | Model | `server/src/models` | closed schema、ID、削除 credential、quota、lifecycle |
 | Repository | `server/src/repositories` | specification を PostgreSQL query へ変換する adapter |
-| Infrastructure | `server/src/infra` | DB pool、parameterized SQL、logger |
+| Infrastructure | `server/src/infra` | DB pool、parameterized SQL、logger、tracing |
+
+`OTEL_EXPORTER_OTLP_ENDPOINT` が指定されたときだけ OpenTelemetry のトレースを送る
+(`server/src/infra/tracing`)。要求ごとに SERVER スパンを張り、method、当たった route の型、
+status だけを載せる。その下に tRPC 手続き、usecase とその phase、repository method のスパンが
+ぶら下がる。問い合わせ文字列、本文、cookie、共有 ID や削除コードは載せない。
 
 Repository は read / write capability と transaction context を明示的に受け取る。
 共有作成では Argon2id の前に日次件数・active row・logical payload bytesを事前確認し、hash 後の
@@ -269,7 +274,8 @@ production image は multi-stage build で作る。
 
 1. Rust 1.95 と wasm-pack 0.15.0 で `wasm-bridge` を build
 2. Bun で SPA、Worker、WASM binary、HTML、分割 CSS、image を `client/static` へ出力
-3. Bun で server を単一 executable に compile
+3. Bun で server を単一 executable に compile (`server/build.ts`。OTLP gRPC exporter が実行時 require で
+   読む `@grpc/grpc-js` を静的 import に置き換えてから束ねる)
 4. distroless nonroot image へ executable と static files だけを配置
 
 yunirun は application コンテナ、schema migration、cleanup を別の workload として分ける。

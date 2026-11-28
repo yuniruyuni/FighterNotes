@@ -1,3 +1,4 @@
+import { traced } from "../infra/tracing";
 import type { Fail } from "../models/common/fail";
 import { fail, isFail } from "../models/common/fail";
 import type { Result } from "../models/common/result";
@@ -75,65 +76,86 @@ export function usecase<
 ): Usecase<TResult> {
   return {
     async run(ctx: Context): Promise<Result<TResult, Fail>> {
-      try {
-        // Phase 1: pre (outside transaction)
-        let state: unknown = await (def.pre?.({
-          now: ctx.now,
-          logger: ctx.logger,
-          services: ctx.services,
-        }) ?? {});
-        if (isFail(state)) return { ok: false, error: state };
+      // usecase はすべてこの入口を通るので、包む場所はここだけで足りる。
+      // 中の phase も分けて計測すると、読み・処理・書きのどれで時間を使って
+      // いるかまで分かる。
+      return traced("usecase", async () => {
+        try {
+          // Phase 1: pre (outside transaction)
+          let state: unknown = await traced(
+            "usecase.pre",
+            () =>
+              def.pre?.({
+                now: ctx.now,
+                logger: ctx.logger,
+                services: ctx.services,
+              }) ?? {},
+          );
+          if (isFail(state)) return { ok: false, error: state };
 
-        // Phase 2-4: read → process → write
-        const writeFn = def.write;
-        if (writeFn) {
-          state = await ctx.db.transaction(async (tx) => {
-            let s = state;
+          // Phase 2-4: read → process → write
+          const writeFn = def.write;
+          if (writeFn) {
+            state = await ctx.db.transaction(async (tx) => {
+              let s = state;
 
-            if (def.read) {
+              if (def.read) {
+                const readCtx: ReadContext = {
+                  now: ctx.now,
+                  logger: ctx.logger,
+                  repos: bindAllRepos(ctx.rawRepos, createDbReadCtx(tx)),
+                };
+                s = await traced("usecase.read", () =>
+                  def.read?.(readCtx, s as Unfail<TPre>),
+                );
+                if (isFail(s)) return s;
+              }
+
+              if (def.process) {
+                s = await def.process(
+                  {
+                    now: ctx.now,
+                    logger: ctx.logger,
+                    services: ctx.services,
+                  },
+                  s as Unfail<TRead>,
+                );
+                if (isFail(s)) return s;
+              }
+
+              const writeCtx: WriteContext = {
+                now: ctx.now,
+                logger: ctx.logger,
+                repos: bindAllRepos(ctx.rawRepos, createDbWriteCtx(tx)),
+              };
+              s = await writeFn(writeCtx, s as Unfail<TProcess>);
+              return s;
+            });
+            if (isFail(state)) return { ok: false, error: state };
+          } else if (def.read) {
+            const readFn = def.read;
+            state = await ctx.db.readTransaction(async (tx) => {
               const readCtx: ReadContext = {
                 now: ctx.now,
                 logger: ctx.logger,
                 repos: bindAllRepos(ctx.rawRepos, createDbReadCtx(tx)),
               };
-              s = await def.read(readCtx, s as Unfail<TPre>);
-              if (isFail(s)) return s;
-            }
+              return readFn(readCtx, state as Unfail<TPre>);
+            });
+            if (isFail(state)) return { ok: false, error: state };
 
             if (def.process) {
-              s = await def.process(
+              state = await def.process(
                 {
                   now: ctx.now,
                   logger: ctx.logger,
                   services: ctx.services,
                 },
-                s as Unfail<TRead>,
+                state as Unfail<TRead>,
               );
-              if (isFail(s)) return s;
+              if (isFail(state)) return { ok: false, error: state };
             }
-
-            const writeCtx: WriteContext = {
-              now: ctx.now,
-              logger: ctx.logger,
-              repos: bindAllRepos(ctx.rawRepos, createDbWriteCtx(tx)),
-            };
-            s = await writeFn(writeCtx, s as Unfail<TProcess>);
-            return s;
-          });
-          if (isFail(state)) return { ok: false, error: state };
-        } else if (def.read) {
-          const readFn = def.read;
-          state = await ctx.db.readTransaction(async (tx) => {
-            const readCtx: ReadContext = {
-              now: ctx.now,
-              logger: ctx.logger,
-              repos: bindAllRepos(ctx.rawRepos, createDbReadCtx(tx)),
-            };
-            return readFn(readCtx, state as Unfail<TPre>);
-          });
-          if (isFail(state)) return { ok: false, error: state };
-
-          if (def.process) {
+          } else if (def.process) {
             state = await def.process(
               {
                 now: ctx.now,
@@ -144,53 +166,44 @@ export function usecase<
             );
             if (isFail(state)) return { ok: false, error: state };
           }
-        } else if (def.process) {
-          state = await def.process(
-            {
+
+          // Phase 5: post (outside transaction, service context)
+          if (def.post) {
+            const postCtx: PostContext = {
               now: ctx.now,
               logger: ctx.logger,
-              services: ctx.services,
-            },
-            state as Unfail<TRead>,
-          );
-          if (isFail(state)) return { ok: false, error: state };
-        }
-
-        // Phase 5: post (outside transaction, service context)
-        if (def.post) {
-          const postCtx: PostContext = {
-            now: ctx.now,
-            logger: ctx.logger,
-            repos: bindAllRepos(ctx.rawRepos, createServiceCtx()),
-          };
-          state = await def.post(postCtx, state as Unfail<TWrite>);
-          if (isFail(state)) return { ok: false, error: state };
-        }
-
-        // Phase 6: finish (new transaction)
-        const finishFn = def.finish;
-        if (finishFn) {
-          state = await ctx.db.transaction(async (tx) => {
-            const finishCtx: FinishContext = {
-              now: ctx.now,
-              logger: ctx.logger,
-              repos: bindAllRepos(ctx.rawRepos, createDbWriteCtx(tx)),
+              repos: bindAllRepos(ctx.rawRepos, createServiceCtx()),
             };
-            return finishFn(finishCtx, state as Unfail<TPost>);
-          });
-          if (isFail(state)) return { ok: false, error: state };
-        }
+            state = await def.post(postCtx, state as Unfail<TWrite>);
+            if (isFail(state)) return { ok: false, error: state };
+          }
 
-        // Phase 7: result
-        const result = await (def.result?.(state as Unfail<TFinish>) ?? state);
-        return { ok: true, value: result as TResult };
-      } catch (error) {
-        ctx.logger.error("Unexpected error in usecase:", error);
-        return {
-          ok: false,
-          error: fail("INTERNAL", "An unexpected error occurred"),
-        };
-      }
+          // Phase 6: finish (new transaction)
+          const finishFn = def.finish;
+          if (finishFn) {
+            state = await ctx.db.transaction(async (tx) => {
+              const finishCtx: FinishContext = {
+                now: ctx.now,
+                logger: ctx.logger,
+                repos: bindAllRepos(ctx.rawRepos, createDbWriteCtx(tx)),
+              };
+              return finishFn(finishCtx, state as Unfail<TPost>);
+            });
+            if (isFail(state)) return { ok: false, error: state };
+          }
+
+          // Phase 7: result
+          const result = await (def.result?.(state as Unfail<TFinish>) ??
+            state);
+          return { ok: true, value: result as TResult };
+        } catch (error) {
+          ctx.logger.error("Unexpected error in usecase:", error);
+          return {
+            ok: false,
+            error: fail("INTERNAL", "An unexpected error occurred"),
+          };
+        }
+      });
     },
   };
 }

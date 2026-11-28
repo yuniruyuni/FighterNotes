@@ -222,6 +222,8 @@ function repositoryUrl(
   }
   const normalized = raw
     .replace(/^git\+/, "")
+    // npm の短縮形。yaml は "github:eemeli/yaml" と書いている。
+    .replace(/^github:/, "https://github.com/")
     .replace(/^git:\/\/github\.com\//, "https://github.com/")
     .replace(/^ssh:\/\/git@github\.com\//, "https://github.com/")
     .replace(/^git@github\.com:/, "https://github.com/")

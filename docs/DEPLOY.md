@@ -187,6 +187,11 @@ systemctl --user status fighter-blue.service fighter-green.service
 journalctl --user -u fighter-blue.service -n 100
 ```
 
+要求数と遅さは Yuniview の `fighter` サービスで見る。yunirun がコンテナへ
+`OTEL_EXPORTER_OTLP_ENDPOINT=unix:///run/yuniview-otlp/http.sock`、`OTEL_EXPORTER_OTLP_INSECURE=true`、
+`OTEL_SERVICE_NAME=fighter` を渡し、server は要求ごとの SERVER スパンを同じホストの yuniview agent へ
+OTLP/gRPC で送る。`/health` と `/ready` は数えない。ログの `trace_id` で同じ要求のトレースを引ける。
+
 blue/green の片方だけが動いている状態は、入れ替えの途中か、片側が healthy にならずに止まったことを
 意味する。HAProxy はヘルスチェックで振り分けを追従するので、片系でも公開は続く。
 
