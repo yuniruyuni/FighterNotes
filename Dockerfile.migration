@@ -1,4 +1,4 @@
-FROM pgplex/pgschema:1.15.0@sha256:c526a31e58df3052035a99a0e12c340c7205a3d7fb5bd9cddb5c1942072ce06f
+FROM pgplex/pgschema:2.0.0@sha256:f23d3a588e76b268676c8085a8f70f8a855ffa4f2f495f3befc8ad92cf9a817c
 USER root
 RUN apk add --no-cache postgresql-client
 USER pgschema
