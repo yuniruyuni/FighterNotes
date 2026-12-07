@@ -68,4 +68,4 @@ COPY --from=build-server /work/dist/server /app/server
 COPY --from=build-client /work/client/static/ /app/static/
 ENV STATIC_DIR=./static NODE_ENV=production
 EXPOSE 3000
-CMD ["./server"]
+ENTRYPOINT ["./server"]
