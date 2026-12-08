@@ -94,7 +94,7 @@ describe("release workflow safety contracts", () => {
       'git diff --name-only --no-renames -z "$BASE_SHA" "$HEAD_SHA"',
     );
     expect(source).toContain(
-      "schema/*|.pgschemaignore|Dockerfile.migration|bin/migrate.sh",
+      "schema/*|pgschema.toml|.pgschemaignore|Dockerfile.migration|bin/migrate.sh",
     );
     expect(source).toContain(
       "- name: No schema changes\n" +

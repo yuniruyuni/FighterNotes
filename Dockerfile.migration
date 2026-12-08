@@ -2,7 +2,8 @@ FROM pgplex/pgschema:2.0.0@sha256:f23d3a588e76b268676c8085a8f70f8a855ffa4f2f495f
 USER root
 RUN apk add --no-cache postgresql-client
 USER pgschema
+WORKDIR /app
 COPY schema/ /app/schema/
-COPY .pgschemaignore /app/.pgschemaignore
+COPY pgschema.toml /app/pgschema.toml
 COPY bin/migrate.sh /app/migrate.sh
 ENTRYPOINT ["/app/migrate.sh"]

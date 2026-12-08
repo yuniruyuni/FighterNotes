@@ -24,7 +24,7 @@ jobs:
           schema_changed=false
           while IFS= read -r -d '' path; do
             case "$path" in
-              schema/*|.pgschemaignore|Dockerfile.migration|bin/migrate.sh)
+              schema/*|pgschema.toml|.pgschemaignore|Dockerfile.migration|bin/migrate.sh)
                 printf 'Schema-impacting path: %s\n' "$path"
                 schema_changed=true
                 break
@@ -86,12 +86,16 @@ jobs:
         run: |
           if git show "${BASE_SHA}:schema/main.sql" > /dev/null 2>&1; then
             mkdir -p /tmp/main_schema
-            git archive "$BASE_SHA" -- schema/ .pgschemaignore | tar -x -C /tmp/main_schema
+            git archive "$BASE_SHA" -- schema/ | tar -x -C /tmp/main_schema
+            base_config_mount=()
+            if git show "${BASE_SHA}:pgschema.toml" > /tmp/main_schema/pgschema.toml 2>/dev/null; then
+              base_config_mount=(-v /tmp/main_schema/pgschema.toml:/work/pgschema.toml:ro)
+            fi
             docker run --rm --network host \
               --entrypoint pgschema \
               --workdir /work \
               -v /tmp/main_schema/schema:/work/schema:ro \
-              -v /tmp/main_schema/.pgschemaignore:/work/.pgschemaignore:ro \
+              "${base_config_mount[@]}" \
               fighter-schema-plan apply \
               --file /work/schema/main.sql \
               --host localhost --port 5432 \
@@ -112,7 +116,7 @@ jobs:
             --entrypoint pgschema \
             --workdir /work \
             -v "${WORKSPACE}/schema:/work/schema:ro" \
-            -v "${WORKSPACE}/.pgschemaignore:/work/.pgschemaignore:ro" \
+            -v "${WORKSPACE}/pgschema.toml:/work/pgschema.toml:ro" \
             fighter-schema-plan plan \
             --file /work/schema/main.sql \
             --host localhost --port 5432 \
