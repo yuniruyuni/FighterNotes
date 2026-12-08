@@ -10,7 +10,7 @@
 - CI/CD: `.github/workflows/`
 - デプロイ宣言: `yunirun.jsonc`
 - VPS の既知ホスト鍵: `ssh/known_hosts`
-- schema: `schema/`、`.pgschemaignore`、`bin/migrate.sh`
+- schema: `schema/`、`pgschema.toml`、`bin/migrate.sh`
 
 このアプリは Cloud Run から、VPS 上のデプロイシステム yunirun へ移した。Cloud Run、
 Cloud Scheduler、Artifact Registry、Workload Identity、Secret Manager は使わない。
@@ -100,7 +100,7 @@ token を stdin で渡す、`yunirun.jsonc` に cleanup の schedule と Cloudfl
 ## Schema 変更
 
 `schema-plan.yml` は全pull requestで同じ `Schema Plan / plan` jobを作成し、PRのbase SHAとhead SHAの
-差分から `schema/**`、`.pgschemaignore`、`Dockerfile.migration`、`bin/migrate.sh` の変更有無を判定する。
+差分から `schema/**`、`pgschema.toml`、`Dockerfile.migration`、`bin/migrate.sh` の変更有無を判定する。
 対象pathがなければ成功no-opとし、PostgreSQLやmigration toolchainは起動しない。対象pathがある場合だけ
 次を行う。
 
