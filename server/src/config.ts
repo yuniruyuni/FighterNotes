@@ -38,6 +38,7 @@ export interface DatabaseSettings {
 }
 
 export interface RuntimeConfig {
+  serviceClosed: boolean;
   port: number;
   staticDir: string;
   publicBaseUrl: URL;
@@ -96,6 +97,7 @@ export const RuntimeConfig = {
       );
     }
     return {
+      serviceClosed: booleanSetting(environment, "SERVICE_CLOSED", false),
       port: integerSetting(environment, "PORT", 3000, 1, 65_535),
       staticDir: environment.STATIC_DIR ?? "./static",
       publicBaseUrl: configuredPublicBaseUrl,

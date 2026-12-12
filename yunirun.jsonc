@@ -17,6 +17,8 @@
     // DB の接続情報 (DB_USER / DB_NAME / PGHOST / PGPORT) と DB_PASSWORD は
     // yunirun が渡すのでここには書かない。PORT も同様。
     "env": {
+      // Keep the notice and probes available without serving the previous app.
+      "SERVICE_CLOSED": "true",
       "PUBLIC_BASE_URL": "https://fighter.yuniruyuni.net",
 
       // CF-Connecting-IP を信じる。コンテナは loopback にだけ束縛され、
