@@ -94,6 +94,36 @@ afterAll(() => {
   rmSync(staticDir, { recursive: true, force: true });
 });
 
+describe("配信終了時", () => {
+  const closed = createApp({
+    logger,
+    config: RuntimeConfig.fromEnvironment({ SERVICE_CLOSED: "true" }),
+  } as unknown as Context);
+
+  test("トップと共有リンクで旧アプリを読み込まず終了のお知らせを表示する", async () => {
+    for (const path of ["/", "/s/old-share", "/index.html"]) {
+      const response = await closed.request(path);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      const html = await response.text();
+      expect(html).toContain("このアプリは配信を終了しました");
+      expect(html).not.toContain("<script");
+    }
+  });
+
+  test("旧 API を停止し、DB なしでヘルスチェックに応答する", async () => {
+    for (const path of [
+      "/api/trpc/publishedAnalysis.create",
+      "/api/usage/visit",
+    ]) {
+      expect((await closed.request(path, { method: "POST" })).status).toBe(410);
+    }
+    for (const path of ["/health", "/ready"]) {
+      expect((await closed.request(path)).status).toBe(200);
+    }
+  });
+});
+
 describe("/health", () => {
   test("200 で status ok を返す", async () => {
     const res = await app.request("/health");
